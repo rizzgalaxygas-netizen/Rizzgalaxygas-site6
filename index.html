@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Architect Unbound | Adaptive Fit</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root { --accent: #2563eb; --bg: #000000; }
+        
+        html, body { 
+            background: var(--bg); 
+            height: 100%; 
+            width: 100%; 
+            margin: 0; 
+            overflow: hidden; 
+            position: fixed;
+        }
+
+        /* Adaptive Scaling: Scaled to 0.85 to ensure bottom-bar clearance on iPad */
+        .viewport-scaled {
+            width: 117.6%; 
+            height: 117.6%;
+            transform: scale(0.85);
+            transform-origin: top left;
+            display: grid;
+            grid-template-columns: 200px 1fr;
+            background: var(--bg);
+        }
+
+        .sidebar { background: #050505; border-right: 1px solid #111; display: flex; flex-direction: column; height: 100%; }
+        .scroll-area::-webkit-scrollbar { width: 4px; }
+        .scroll-area::-webkit-scrollbar-thumb { background: #222; border-radius: 10px; }
+
+        .project-card { cursor: pointer; padding: 12px; border-bottom: 1px solid #111; transition: 0.1s; font-size: 13px; }
+        .project-card.active { background: #0f172a; border-left: 4px solid var(--accent); }
+
+        /* Compact Streams */
+        .code-container { background: #080808; border: 1px solid #1e293b; border-radius: 6px; margin: 12px 0; }
+        .code-header { background: #0f172a; padding: 8px 14px; display: flex; justify-content: space-between; border-bottom: 1px solid #1e293b; }
+        .code-content { 
+            padding: 14px; 
+            font-family: 'Menlo', monospace; 
+            font-size: 11px; 
+            line-height: 1.3; 
+            color: #60a5fa; 
+            overflow: auto; 
+            white-space: pre; 
+        }
+
+        .chat-bubble { max-width: 85%; font-size: 14px; padding: 10px 14px; border-radius: 12px; line-height: 1.5; }
+        .ai-bubble { background: #0f172a; border: 1px solid #1e293b; color: #cbd5e1; }
+        .user-bubble { background: var(--accent); align-self: flex-end; color: white; }
+        
+        .copy-btn { font-size: 10px; font-weight: 900; padding: 4px 10px; background: #059669; color: white; border-radius: 4px; }
+        
+        /* Fixed Footer for Input */
+        .input-bar { 
+            padding: 20px; 
+            border-top: 1px solid #111; 
+            background: #000;
+            box-shadow: 0 -10px 30px rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="viewport-scaled">
+        <aside class="sidebar">
+            <div class="p-4 border-b border-slate-900">
+                <button onclick="createNewProject()" class="w-full py-3 bg-blue-700 text-[11px] font-black rounded-lg uppercase tracking-widest">+ NEW SESSION</button>
+            </div>
+            <div id="project-list" class="flex-1 overflow-y-auto scroll-area"></div>
+        </aside>
+
+        <main class="flex flex-col overflow-hidden h-full">
+            <header class="h-14 flex items-center justify-between px-8 border-b border-slate-900 shrink-0">
+                <span id="active-title" class="text-[11px] font-black text-slate-500 uppercase tracking-widest">ARCHITECT CORE V6</span>
+                <button onclick="deleteCurrentProject()" class="text-[10px] text-red-900 font-bold hover:text-red-500">TERMINATE</button>
+            </header>
+
+            <div id="master-stream" class="flex-1 overflow-y-auto scroll-area p-8 flex flex-col gap-6">
+                </div>
+
+            <div class="input-bar shrink-0">
+                <div class="max-w-5xl mx-auto flex gap-4">
+                    <input id="user-prompt" 
+                        class="flex-1 h-12 px-5 bg-slate-900 border border-slate-800 rounded-xl outline-none text-white text-base"
+                        placeholder="Type prompt..." onkeydown="if(event.key==='Enter') handleSend()">
+                    <button id="send-btn" onclick="handleSend()" 
+                        class="px-10 bg-blue-600 rounded-xl font-black text-[12px] uppercase tracking-widest transition active:scale-95 shadow-md">
+                        GENERATE
+                    </button>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        let projects = JSON.parse(localStorage.getItem('adaptive_arch_v1')) || [];
+        let activeId = null;
+        let isTyping = false;
+
+        function save() { localStorage.setItem('adaptive_arch_v1', JSON.stringify(projects)); renderProjectList(); }
+
+        function createNewProject() {
+            const name = prompt("Session Name:");
+            if (!name) return;
+            const newProj = { id: Date.now(), title: name, history: [] };
+            projects.push(newProj);
+            save(); loadProject(newProj.id);
+        }
+
+        function loadProject(id) {
+            activeId = id;
+            const p = projects.find(x => x.id === id);
+            document.getElementById('active-title').innerText = p.title.toUpperCase();
+            renderStream();
+            renderProjectList();
+        }
+
+        function deleteCurrentProject() {
+            if (!activeId || !confirm("Delete Session?")) return;
+            projects = projects.filter(x => x.id !== activeId);
+            activeId = projects.length > 0 ? projects[0].id : null;
+            save();
+            if (activeId) loadProject(activeId);
+            else document.getElementById('master-stream').innerHTML = '';
+        }
+
+        function handleSend() {
+            const input = document.getElementById('user-prompt');
+            const val = input.value.trim();
+            if (!val || !activeId || isTyping) return;
+            const p = projects.find(x => x.id === activeId);
+            p.history.push({ role: 'user', type: 'text', content: val });
+            input.value = "";
+            renderStream();
+            isTyping = true;
+            setTimeout(() => {
+                p.history.push({ role: 'ai', type: 'text', content: `Processing module: ${val}...` });
+                renderStream();
+                streamHtml(p, val);
+            }, 300);
+        }
+
+        function streamHtml(project, val) {
+            const blockId = 'b-' + Date.now();
+            const hIdx = project.history.length;
+            project.history.push({ role: 'ai', type: 'code', content: "", id: blockId });
+            
+            const code = `<!DOCTYPE html>\n<html lang="en">\n<head>\n    <meta charset="UTF-8">\n    <title>${val}</title>\n    <style>\n        body { background: #000; color: #fff; font-family: monospace; padding: 20px; }\n        .card { border: 1px solid #333; padding: 20px; border-radius: 4px; }\n    </style>\n</head>\n<body>\n    <div class="card">\n        <h1>${val}</h1>\n        <p>Execution: SUCCESS</p>\n    </div>\n    <script>\n        console.log("Module ${val} loaded.");\n    <\/script>\n</body>\n</html>`;
+
+            let i = 0;
+            function type() {
+                if (i < code.length) {
+                    project.history[hIdx].content += code.substring(i, i + 150);
+                    i += 150;
+                    renderStream();
+                    document.getElementById('master-stream').scrollTop = 9999999;
+                    setTimeout(type, 5);
+                } else { isTyping = false; save(); }
+            }
+            type();
+        }
+
+        function renderProjectList() {
+            const list = document.getElementById('project-list');
+            list.innerHTML = projects.map(p => `
+                <div onclick="loadProject(${p.id})" class="project-card ${activeId === p.id ? 'active' : ''}">
+                    <div class="truncate font-black text-slate-400 uppercase tracking-tighter">${p.title}</div>
+                </div>
+            `).join('');
+        }
+
+        function renderStream() {
+            const p = projects.find(x => x.id === activeId);
+            const container = document.getElementById('master-stream');
+            if (!p) return;
+            container.innerHTML = p.history.map(m => {
+                if (m.type === 'text') {
+                    return `<div class="flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}">
+                        <div class="chat-bubble ${m.role === 'user' ? 'user-bubble' : 'ai-bubble'}">${m.content}</div>
+                    </div>`;
+                } else {
+                    return `<div class="code-container">
+                        <div class="code-header"><span class="text-[10px] font-black text-slate-600 uppercase">HTML SOURCE</span>
+                        <button onclick="copyCode('${m.id}')" id="btn-${m.id}" class="copy-btn">COPY</button></div>
+                        <div class="code-content" id="${m.id}">${m.content.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+                    </div>`;
+                }
+            }).join('');
+            if(!isTyping) container.scrollTop = container.scrollHeight;
+        }
+
+        function copyCode(id) {
+            navigator.clipboard.writeText(document.getElementById(id).innerText);
+            const b = document.getElementById('btn-' + id);
+            b.innerText = "DONE";
+            setTimeout(() => b.innerText = "COPY", 1000);
+        }
+
+        if (projects.length > 0) loadProject(projects[0].id);
+        else renderProjectList();
+    </script>
+</body>
+</html>
